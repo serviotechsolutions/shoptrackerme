@@ -401,6 +401,82 @@ export type Database = {
           },
         ]
       }
+      inventory_movements: {
+        Row: {
+          actor_id: string
+          created_at: string
+          id: string
+          kind: string
+          metadata: NonNullable<Json>
+          new_average_cost: number
+          new_stock: number
+          operation_id: string
+          previous_average_cost: number
+          previous_stock: number
+          product_id: string
+          quantity: number
+          reason: string | null
+          sequence_id: number
+          source_id: string
+          tenant_id: string
+          value_change: number
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id: string
+          created_at?: string
+          id?: string
+          kind: string
+          metadata?: NonNullable<Json>
+          new_average_cost: number
+          new_stock: number
+          operation_id: string
+          previous_average_cost: number
+          previous_stock: number
+          product_id: string
+          quantity: number
+          reason?: string | null
+          sequence_id?: never
+          source_id: string
+          tenant_id: string
+          value_change: number
+        }
+        Update: {
+          actor_id?: string
+          created_at?: string
+          id?: string
+          kind?: string
+          metadata?: NonNullable<Json>
+          new_average_cost?: number
+          new_stock?: number
+          operation_id?: string
+          previous_average_cost?: number
+          previous_stock?: number
+          product_id?: string
+          quantity?: number
+          reason?: string | null
+          sequence_id?: never
+          source_id?: string
+          tenant_id?: string
+          value_change?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inventory_movements_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "inventory_movements_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       notifications: {
         Row: {
           created_at: string
@@ -441,9 +517,57 @@ export type Database = {
         }
         Relationships: []
       }
+      payment_components: {
+        Row: {
+          amount: number
+          created_at: string
+          id: string
+          payment_id: string
+          payment_method: string
+          tenant_id: string
+          tendered_amount: number
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          created_at?: string
+          id?: string
+          payment_id: string
+          payment_method: string
+          tenant_id: string
+          tendered_amount: number
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          id?: string
+          payment_id?: string
+          payment_method?: string
+          tenant_id?: string
+          tendered_amount?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payment_components_payment_id_fkey"
+            columns: ["payment_id"]
+            isOneToOne: false
+            referencedRelation: "payments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payment_components_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       payment_items: {
         Row: {
           created_at: string
+          discount_amount: number | null
+          gross_amount: number | null
           id: string
           payment_id: string
           price: number
@@ -455,6 +579,8 @@ export type Database = {
         ComputedFields: never
         Insert: {
           created_at?: string
+          discount_amount?: number | null
+          gross_amount?: number | null
           id?: string
           payment_id: string
           price: number
@@ -465,6 +591,8 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          discount_amount?: number | null
+          gross_amount?: number | null
           id?: string
           payment_id?: string
           price?: number
@@ -493,6 +621,8 @@ export type Database = {
       payments: {
         Row: {
           amount: number
+          amount_received: number | null
+          change_amount: number | null
           created_at: string
           customer_id: string | null
           customer_name: string | null
@@ -502,6 +632,7 @@ export type Database = {
           payment_date: string
           payment_method: string
           payment_status: string
+          posted_version: number | null
           reference_number: string | null
           sale_id: string | null
           tenant_id: string
@@ -511,6 +642,8 @@ export type Database = {
         ComputedFields: never
         Insert: {
           amount: number
+          amount_received?: number | null
+          change_amount?: number | null
           created_at?: string
           customer_id?: string | null
           customer_name?: string | null
@@ -520,6 +653,7 @@ export type Database = {
           payment_date?: string
           payment_method: string
           payment_status?: string
+          posted_version?: number | null
           reference_number?: string | null
           sale_id?: string | null
           tenant_id: string
@@ -528,6 +662,8 @@ export type Database = {
         }
         Update: {
           amount?: number
+          amount_received?: number | null
+          change_amount?: number | null
           created_at?: string
           customer_id?: string | null
           customer_name?: string | null
@@ -537,6 +673,7 @@ export type Database = {
           payment_date?: string
           payment_method?: string
           payment_status?: string
+          posted_version?: number | null
           reference_number?: string | null
           sale_id?: string | null
           tenant_id?: string
@@ -1156,15 +1293,66 @@ export type Database = {
           },
         ]
       }
+      sale_customer_assignments: {
+        Row: {
+          actor_id: string
+          created_at: string
+          customer_id: string | null
+          id: string
+          previous_customer_id: string | null
+          sale_id: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id: string
+          created_at?: string
+          customer_id?: string | null
+          id?: string
+          previous_customer_id?: string | null
+          sale_id: string
+          tenant_id: string
+        }
+        Update: {
+          actor_id?: string
+          created_at?: string
+          customer_id?: string | null
+          id?: string
+          previous_customer_id?: string | null
+          sale_id?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_customer_assignments_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "sales"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_customer_assignments_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       sales: {
         Row: {
+          checkout_payload: Json | null
+          checkout_request_id: string | null
+          checkout_result: Json | null
           created_at: string
           created_by: string
           customer_id: string | null
           customer_name: string | null
           discount_amount: number
           id: string
+          invoice_number: string | null
           payment_method: string
+          posted_version: number | null
           profit: number
           subtotal: number
           tenant_id: string
@@ -1173,13 +1361,18 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          checkout_payload?: Json | null
+          checkout_request_id?: string | null
+          checkout_result?: Json | null
           created_at?: string
           created_by: string
           customer_id?: string | null
           customer_name?: string | null
           discount_amount?: number
           id?: string
+          invoice_number?: string | null
           payment_method: string
+          posted_version?: number | null
           profit?: number
           subtotal?: number
           tenant_id: string
@@ -1187,13 +1380,18 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          checkout_payload?: Json | null
+          checkout_request_id?: string | null
+          checkout_result?: Json | null
           created_at?: string
           created_by?: string
           customer_id?: string | null
           customer_name?: string | null
           discount_amount?: number
           id?: string
+          invoice_number?: string | null
           payment_method?: string
+          posted_version?: number | null
           profit?: number
           subtotal?: number
           tenant_id?: string
@@ -1578,6 +1776,7 @@ export type Database = {
           average_cost_at_sale: number | null
           created_at: string
           created_by: string
+          customer_id: string | null
           discount_amount: number | null
           discount_type: string | null
           discount_value: number | null
@@ -1598,6 +1797,7 @@ export type Database = {
           average_cost_at_sale?: number | null
           created_at?: string
           created_by: string
+          customer_id?: string | null
           discount_amount?: number | null
           discount_type?: string | null
           discount_value?: number | null
@@ -1617,6 +1817,7 @@ export type Database = {
           average_cost_at_sale?: number | null
           created_at?: string
           created_by?: string
+          customer_id?: string | null
           discount_amount?: number | null
           discount_type?: string | null
           discount_value?: number | null
@@ -1633,6 +1834,13 @@ export type Database = {
           unit_price?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "transactions_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "transactions_product_id_fkey"
             columns: ["product_id"]
@@ -2211,6 +2419,14 @@ export type Database = {
     }
     Functions: {
       accept_invitation: { Args: { _token: string }; Returns: Json }
+      assign_sale_customer: {
+        Args: {
+          _customer_id: string
+          _new_customer?: Json
+          _payment_id: string
+        }
+        Returns: Json
+      }
       check_low_stock_notifications: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -2222,6 +2438,10 @@ export type Database = {
           _user_id: string
         }
         Returns: boolean
+      }
+      post_checkout: {
+        Args: { _payload: Json; _request_id: string }
+        Returns: Json
       }
     }
     Enums: {
