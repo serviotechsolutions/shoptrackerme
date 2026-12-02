@@ -548,7 +548,7 @@ const POS = () => {
       return spoken;
     } catch (error: any) {
       toast({ title: "Error", description: error.message || "Failed to complete sale", variant: "destructive" });
-      return `Sale failed. ${error.message || ""}`;
+      throw error;
     } finally {
       setLoading(false); setHasPendingCheckout(!!pendingCheckoutPayload(user.id));
     }

@@ -57,6 +57,13 @@
       "when": 1796199298591,
       "tag": "0007_phase1_discount_precision_and_tender",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796199696624,
+      "tag": "0008_phase1_zero_cost_receipt_consistency",
+      "breakpoints": true
     }
   ]
 }
