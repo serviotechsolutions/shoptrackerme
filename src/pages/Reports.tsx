@@ -1,3 +1,4 @@
+import { useFinancialRefresh } from "@/hooks/useFinancialRefresh";
 import { useEffect, useState, useMemo, useRef } from 'react';
 import html2canvas from 'html2canvas';
 import { supabase } from '@/integrations/supabase/client';
@@ -33,6 +34,8 @@ const Reports = () => {
   const trendChartRef = useRef<HTMLDivElement>(null);
   const productsChartRef = useRef<HTMLDivElement>(null);
   const paymentsChartRef = useRef<HTMLDivElement>(null);
+
+  useFinancialRefresh(() => { fetchData(); });
 
   useEffect(() => { fetchData(); }, []);
 

@@ -1,3 +1,4 @@
+import { useFinancialRefresh } from "@/hooks/useFinancialRefresh";
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import DashboardLayout from '@/components/DashboardLayout';
@@ -44,6 +45,8 @@ const AIInsights = () => {
     totalProducts: 0,
     weeklyChange: 'N/A',
   });
+
+  useFinancialRefresh(() => { fetchQuickStats(); fetchSalesForecast(); fetchReorderAlerts(); fetchCustomerInsights(); fetchFraudAlerts(); });
 
   useEffect(() => {
     fetchQuickStats();

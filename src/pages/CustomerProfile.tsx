@@ -10,6 +10,8 @@ import { CustomerFormDialog } from "@/components/CustomerFormDialog";
 import { ArrowLeft, Edit, Phone, Mail, MapPin, Calendar, Download, AlertTriangle, MessageCircle } from "lucide-react";
 import { format } from "date-fns";
 import { useToast } from "@/hooks/use-toast";
+import { customerAccount, receivedPayment } from "@/lib/customerAccounting";
+import { useFinancialRefresh } from "@/hooks/useFinancialRefresh";
 import WhatsAppSendDialog from "@/components/WhatsAppSendDialog";
 
 const CustomerProfile = () => {
@@ -47,17 +49,15 @@ const CustomerProfile = () => {
   };
 
   useEffect(() => { load(); }, [id]);
+  useFinancialRefresh(load);
 
   const stats = useMemo(() => {
     const total = sales.reduce((s, x) => s + Number(x.total_amount || 0), 0);
     const count = sales.length;
     const avg = count > 0 ? total / count : 0;
-    const outstanding = payments
-      .filter(p => ["pending", "pending_customer", "credit"].includes(p.payment_status))
-      .reduce((s, p) => s + Number(p.amount || 0), 0);
-    const paid = payments.filter(p => p.payment_status === "completed").reduce((s, p) => s + Number(p.amount || 0), 0);
+    const { outstanding, paid, unmatchedPaid } = customerAccount(sales, payments);
     const last = sales[0]?.created_at || null;
-    return { total, count, avg, outstanding, paid, last };
+    return { total, count, avg, outstanding, paid, unmatchedPaid, last };
   }, [sales, payments]);
 
   const ledger = useMemo(() => {
@@ -67,9 +67,9 @@ const CustomerProfile = () => {
       date: s.created_at, type: "Sale", desc: `Sale ${s.id.slice(0, 8)}`,
       debit: Number(s.total_amount || 0), credit: 0,
     }));
-    payments.filter(p => p.payment_status === "completed").forEach(p => entries.push({
-      date: p.payment_date || p.created_at, type: "Payment", desc: `${p.payment_method} ${p.reference_number || ""}`.trim(),
-      debit: 0, credit: Number(p.amount || 0),
+    payments.filter(p => receivedPayment(p) !== 0).forEach(p => entries.push({
+      date: p.payment_date || p.created_at, type: p.sale_id ? "Payment" : "Unmatched payment", desc: `${p.payment_method} ${p.reference_number || ""}`.trim(),
+      debit: 0, credit: p.sale_id && sales.some(sale => sale.id === p.sale_id) ? receivedPayment(p) : 0,
     }));
     entries.sort((a, b) => a.date.localeCompare(b.date));
     let running = 0;
@@ -134,6 +134,8 @@ const CustomerProfile = () => {
           <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">Avg. Purchase</div><div className="text-xl font-bold">UGX {Math.round(stats.avg).toLocaleString()}</div></CardContent></Card>
           <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">Outstanding</div><div className={`text-xl font-bold ${stats.outstanding > 0 ? "text-destructive" : ""}`}>UGX {stats.outstanding.toLocaleString()}</div></CardContent></Card>
         </div>
+
+        {stats.unmatchedPaid !== 0 && <p className="text-sm text-muted-foreground">Unmatched historical payments: UGX {stats.unmatchedPaid.toLocaleString()}. These require reconciliation and have not been applied to linked purchases.</p>}
 
         {creditLimit > 0 && (
           <Card>

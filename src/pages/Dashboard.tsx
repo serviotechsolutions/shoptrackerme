@@ -1,3 +1,4 @@
+import { useFinancialRefresh } from "@/hooks/useFinancialRefresh";
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import DashboardLayout from '@/components/DashboardLayout';
@@ -81,6 +82,8 @@ const Dashboard = () => {
   const [sales, setSales] = useState<Sale[]>([]);
   const [notifs, setNotifs] = useState<Notif[]>([]);
   const [name, setName] = useState('');
+  const [revision, setRevision] = useState(0);
+  useFinancialRefresh(() => setRevision(value => value + 1));
   const [range, setRange] = useState<Range>('7D');
 
   useEffect(() => {
@@ -106,7 +109,7 @@ const Dashboard = () => {
       }
     };
     load();
-  }, [user?.id]);
+  }, [user?.id, revision]);
 
   const d = useMemo(() => {
     const now = new Date();

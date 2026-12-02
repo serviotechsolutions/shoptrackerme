@@ -1,3 +1,5 @@
+import { groupSaleLines } from "@/lib/saleGrouping";
+import { useFinancialRefresh } from "@/hooks/useFinancialRefresh";
 import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import DashboardLayout from '@/components/DashboardLayout';
@@ -17,6 +19,7 @@ import { cn } from '@/lib/utils';
 import { DateRange } from 'react-day-picker';
 
 interface Transaction {
+  sale_id: string | null;
   id: string;
   product_name: string;
   quantity: number;
@@ -62,6 +65,8 @@ const Sales = () => {
   const [shopInfo, setShopInfo] = useState<ShopInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const { toast } = useToast();
+
+  useFinancialRefresh(() => { tenantId && fetchTransactions(); });
 
   useEffect(() => {
     fetchUserData();
@@ -115,7 +120,7 @@ const Sales = () => {
     const dateStr = format(new Date(first.created_at), 'yyyyMMddHHmmss');
     const shortId = first.id.substring(0, 6).toUpperCase();
     return {
-      invoiceId: `INV-${dateStr}-${shortId}`,
+      invoiceId: first.sale_id ? `INV-${format(new Date(first.created_at), "yyyyMMdd")}-${first.sale_id.slice(0, 8).toUpperCase()}` : `INV-${dateStr}-${shortId}`,
       date: first.created_at,
       items,
       totalAmount: items.reduce((s, t) => s + Number(t.total_amount), 0),
@@ -125,25 +130,7 @@ const Sales = () => {
     };
   };
 
-  const groupedSales = useMemo(() => {
-    if (!transactions.length) return [];
-    const sorted = [...transactions].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
-    const groups: GroupedSale[] = [];
-    let current: Transaction[] = [];
-    sorted.forEach((t, i) => {
-      if (i === 0) { current = [t]; return; }
-      const prev = sorted[i - 1];
-      const timeDiff = Math.abs(new Date(t.created_at).getTime() - new Date(prev.created_at).getTime());
-      if (t.created_by === prev.created_by && t.payment_method === prev.payment_method && timeDiff < 120000) {
-        current.push(t);
-      } else {
-        groups.push(buildGroup(current));
-        current = [t];
-      }
-    });
-    if (current.length) groups.push(buildGroup(current));
-    return groups.reverse();
-  }, [transactions]);
+  const groupedSales = useMemo(() => groupSaleLines(transactions).map(buildGroup), [transactions]);
 
   const filteredSales = useMemo(() => {
     if (!searchTerm) return groupedSales;

@@ -1,3 +1,4 @@
+import { customerAccount, receivedPayment } from "./customerAccounting";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
 import { generateReceiptBlob } from "@/lib/receiptPdf";
@@ -188,15 +189,13 @@ export async function buildDocument(
     .select("id, created_at, total_amount, payment_method")
     .eq("customer_id", recordId).gte("created_at", since).order("created_at", { ascending: true });
   const { data: payments } = await supabase.from("payments")
-    .select("id, payment_date, amount, payment_method, payment_status, reference_number")
+    .select("id, sale_id, posted_version, payment_date, amount, payment_method, payment_status, reference_number")
     .eq("customer_id", recordId).gte("payment_date", since).order("payment_date", { ascending: true });
 
-  const billed = (sales || []).reduce((s: number, r: any) => s + Number(r.total_amount || 0), 0);
-  const paid = (payments || [])
-    .filter((p: any) => String(p.payment_status || "").toLowerCase() !== "failed")
-    .reduce((s: number, r: any) => s + Number(r.amount || 0), 0);
+  const account = customerAccount(sales || [], payments || []);
+  const billed = account.purchases;
+  const paid = account.paid;
   const balance = billed - paid;
-
   if (kind === "account_balance") {
     const blob = await generateBusinessDoc({
       shop,
@@ -212,6 +211,7 @@ export async function buildDocument(
         rows: [
           ["Total billed", money(billed)],
           ["Total paid", money(paid)],
+          ["Unmatched payments for review", money(account.unmatchedPaid)],
           ["Credit limit", money(Number(customer.credit_limit || 0))],
           ["Lifetime value", money(Number(customer.lifetime_value || 0))],
           ["Loyalty", `${customer.loyalty_points || 0} pts (${customer.loyalty_tier || "standard"})`],
@@ -261,9 +261,9 @@ export async function buildDocument(
           { label: "Method", x: 0.62 },
           { label: "Amount", x: 1, align: "right" },
         ],
-        rows: (payments || []).map((p: any) => [
+        rows: (payments || []).filter(p => receivedPayment(p) !== 0).map((p: any) => [
           format(new Date(p.payment_date), "dd MMM yyyy"),
-          p.reference_number || String(p.id).slice(0, 8).toUpperCase(),
+          (p.sale_id ? "" : "Unmatched: ") + (p.reference_number || String(p.id).slice(0, 8).toUpperCase()),
           String(p.payment_method || "").replace("_", " "),
           money(Number(p.amount || 0)),
         ]),

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import DashboardLayout from "@/components/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,6 +22,7 @@ import {
   Plus, PackageCheck, FileText, ClipboardCheck, AlertTriangle,
   RotateCcw, Printer, Search, Filter,
 } from "lucide-react";
+import { notifyFinancialChange } from "@/lib/financialPosting";
 import SellingPriceAdvisorDialog from "@/components/SellingPriceAdvisorDialog";
 import {
   weightedAverageCost, evaluatePricing, DEFAULT_PRICING, loadPricingContext, resolvePricing,
@@ -81,6 +82,9 @@ const GoodsReceivedNotes = () => {
   // Create dialog
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const postingBusy = useRef(false);
+  const creationRequest = useRef<{ id: string; payload: string } | null>(null);
+  const [reversalBlocked, setReversalBlocked] = useState(false);
   const [selPo, setSelPo] = useState<string>("");
   const [selSupplier, setSelSupplier] = useState<string>("");
   const [invoiceRef, setInvoiceRef] = useState("");
@@ -224,284 +228,53 @@ const GoodsReceivedNotes = () => {
     i.received_quantity > (i.ordered_quantity - i.previously_received) && !i.excess_accepted
   );
 
-  const save = async (status: "draft" | "approved") => {
-    if (!selSupplier) { toast.error("Pick a supplier"); return; }
-    if (items.length === 0) { toast.error("No items to receive"); return; }
-    if (items.every(i => !i.received_quantity)) { toast.error("Enter received quantities"); return; }
-    if (status === "approved" && unresolvedExcess) {
-      toast.error("Approve or reject excess deliveries before approving the GRN");
-      return;
-    }
-    setSaving(true);
+  const showPostingFollowUps = async (result: any, supplierId: string | null) => {
+    if (Number(result.created_products) > 0) toast.success(`${result.created_products} new products added to inventory`);
     try {
-      const { data: profile } = await supabase
-        .from("profiles").select("tenant_id").eq("id", user!.id).maybeSingle();
-      const tenant_id = profile?.tenant_id;
-      if (!tenant_id) throw new Error("No tenant");
-
-      const grn_number = `GRN-${Date.now().toString().slice(-7)}`;
-      const { data: grn, error } = await (supabase as any)
-        .from("goods_received_notes")
-        .insert({
-          tenant_id, purchase_order_id: selPo || null, supplier_id: selSupplier,
-          grn_number, status,
-          received_date: new Date().toISOString(),
-          received_by: user!.id, created_by: user!.id,
-          approved_by: status === "approved" ? user!.id : null,
-          approved_at: status === "approved" ? new Date().toISOString() : null,
-          total_value: totalValue,
-          notes: notes || null,
-          invoice_ref: invoiceRef || null,
-          delivery_note_ref: deliveryNote || null,
-        })
-        .select().single();
+      const ctx = await loadPricingSettings(result.tenant_id);
+      const reviews: PricingReview[] = (result.reviews || []).map((row: any) => evaluatePricing({
+        productId: row.product.id, productName: row.product.name,
+        previousAverageCost: Number(row.previous_average_cost), newAverageCost: Number(row.new_average_cost),
+        currentSellingPrice: Number(row.product.selling_price), settings: ctx.tenant,
+        resolved: resolvePricing(ctx, row.product),
+      })).filter((review: PricingReview) => ctx.tenant.enable_price_advisor && review.showsSuggestion &&
+        !(review.case === "low_margin" && !ctx.tenant.enable_low_margin_alerts) &&
+        !(review.case === "below_cost" && !ctx.tenant.enable_below_cost_warnings));
+      if (reviews.length) { setAdvisorReviews(reviews); setAdvisorOpen(true); }
+      const { data: rows, error } = await supabase.from("grn_items").select("*").eq("grn_id", result.grn_id);
       if (error) throw error;
+      await offerCatalogueForNewItems(supplierId, rows || []);
+    } catch (error: any) {
+      toast.error(`Stock was posted successfully, but follow-up details could not load: ${error.message}`);
+    }
+  };
 
-      const rows = items.map(i => ({
-        grn_id: grn.id,
-        purchase_order_item_id: i.purchase_order_item_id,
-        product_id: i.product_id,
-        product_name: i.product_name,
-        ordered_quantity: i.ordered_quantity,
-        received_quantity: Number(i.received_quantity || 0),
-        previously_received: i.previously_received,
-        unit_cost: Number(i.unit_cost || 0),
-        total_cost: Number(i.received_quantity || 0) * Number(i.unit_cost || 0),
-        excess_accepted: i.excess_accepted,
-      }));
-      const { data: insertedItems, error: itErr } = await (supabase as any)
-        .from("grn_items").insert(rows).select();
-      if (itErr) throw itErr;
-
-      // Carry unit/category (kept on the PO line, not on grn_items) for downstream steps.
-      const enriched = (insertedItems || rows).map((r: any, idx: number) => ({
-        ...r, unit: items[idx]?.unit || "piece", category: items[idx]?.category || null,
-      }));
-
-      if (status === "approved") {
-        const { created: createdCount, reviews } = await applyStockMovement(enriched, +1, tenant_id, selSupplier || null, grn.id, selPo || null);
-        await maybeMarkPoReceived(selPo);
-        if (createdCount > 0) {
-          toast.success(`${createdCount} new product${createdCount > 1 ? "s" : ""} added to inventory`);
-        }
-        if (reviews.length) {
-          setAdvisorReviews(reviews);
-          setAdvisorOpen(true);
-        }
-        await offerCatalogueForNewItems(selSupplier || null, enriched);
-      }
-
-      await (supabase as any).from("grn_audit_log").insert({
-        grn_id: grn.id, tenant_id, user_id: user!.id,
-        action: status === "approved" ? "created_and_approved" : "created_draft",
-        details: { total_value: totalValue, items: rows.length },
+  const save = async (status: "draft" | "approved") => {
+    if (postingBusy.current || !user) return;
+    if (!selSupplier || !items.length || items.every(item => !item.received_quantity)) { toast.error("Choose a supplier and received quantities"); return; }
+    if (status === "approved" && unresolvedExcess) { toast.error("Accept excess deliveries before approval"); return; }
+    const payload = { supplier_id: selSupplier, purchase_order_id: selPo || null,
+      notes: notes || null, invoice_ref: invoiceRef || null, delivery_note_ref: deliveryNote || null, items };
+    const signature = JSON.stringify({ payload, status });
+    if (creationRequest.current && creationRequest.current.payload !== signature) {
+      toast.error("Retry the original receipt before changing an uncertain submission."); return;
+    }
+    creationRequest.current ??= { id: crypto.randomUUID(), payload: signature };
+    postingBusy.current = true; setSaving(true);
+    try {
+      const { data, error } = await supabase.rpc("create_goods_receipt", {
+        _request_id: creationRequest.current.id, _payload: JSON.parse(JSON.stringify(payload)), _approve: status === "approved",
       });
-
+      if (error) {
+        if (/^[0-9A-Z]{5}$/.test(error.code || "") && !error.code.startsWith("PGRST")) creationRequest.current = null;
+        throw error;
+      }
+      creationRequest.current = null;
+      notifyFinancialChange(); setOpen(false); await load();
       toast.success(status === "approved" ? "GRN approved & stock updated" : "GRN saved as draft");
-      setOpen(false);
-      load();
-    } catch (e: any) {
-      toast.error(e.message || "Failed to save");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // Applies stock movement + weighted-average cost update + purchase-history logging.
-  // Returns list of pricing reviews (for advisor) and count of auto-created products.
-  const applyStockMovement = async (
-    rows: any[],
-    direction: 1 | -1,
-    tenantId?: string,
-    supplierId?: string | null,
-    grnId?: string,
-    purchaseOrderId?: string | null,
-  ): Promise<{ created: number; reviews: PricingReview[] }> => {
-    let created = 0;
-    const reviews: PricingReview[] = [];
-    const ctx: PricingContext = tenantId
-      ? await loadPricingSettings(tenantId)
-      : { tenant: DEFAULT_TENANT_PRICING, categoryRules: {} };
-    const settings: PricingSettings = ctx.tenant;
-
-
-    // Categories chosen on the purchase order flow through to inventory/POS.
-    const poItemIds = rows.map(r => r.purchase_order_item_id).filter(Boolean) as string[];
-    const categoryMap = new Map<string, string>();
-    if (poItemIds.length) {
-      const { data: poItems } = await (supabase as any)
-        .from("purchase_order_items").select("id,category").in("id", poItemIds);
-      (poItems || []).forEach((it: any) => { if (it.category) categoryMap.set(it.id, it.category); });
-    }
-
-    // Supplier catalogue images flow through to the inventory/POS product cards.
-    const imageByName = new Map<string, string>();
-    if (supplierId && direction === 1) {
-      const { data: cat } = await (supabase as any)
-        .from("supplier_products").select("name,image_url").eq("supplier_id", supplierId);
-      (cat || []).forEach((c: any) => {
-        if (c.image_url) imageByName.set(String(c.name).trim().toLowerCase(), c.image_url);
-      });
-    }
-
-    for (const r of rows) {
-      if (!r.received_quantity) continue;
-      let productId: string | null = r.product_id;
-      const lineCategory =
-        (r.purchase_order_item_id ? categoryMap.get(r.purchase_order_item_id) : null) || r.category || null;
-      const lineImage = imageByName.get(String(r.product_name || "").trim().toLowerCase()) || null;
-
-      // Auto-create the product if it doesn't exist in inventory yet.
-      if (!productId && direction === 1 && tenantId && r.product_name) {
-        const { data: existing } = await supabase
-          .from("products")
-          .select("id")
-          .eq("tenant_id", tenantId)
-          .ilike("name", r.product_name.trim())
-          .maybeSingle();
-        if (existing?.id) {
-          productId = existing.id;
-        } else {
-          const { data: newProd, error: pErr } = await supabase
-            .from("products")
-            .insert({
-              tenant_id: tenantId,
-              name: r.product_name.trim(),
-              buying_price: Number(r.unit_cost || 0),
-              selling_price: 0,
-              stock: 0,
-              category: lineCategory,
-              image_url: lineImage,
-              preferred_supplier_id: supplierId || null,
-              last_purchase_price: Number(r.unit_cost || 0),
-              average_cost: Number(r.unit_cost || 0),
-              last_purchase_date: new Date().toISOString(),
-            } as any)
-            .select("id")
-            .single();
-          if (pErr || !newProd) continue;
-          productId = newProd.id;
-          created += 1;
-        }
-        if (grnId && productId && r.id) {
-          await (supabase as any).from("grn_items")
-            .update({ product_id: productId }).eq("id", r.id);
-        }
-      }
-
-      if (!productId) continue;
-
-      const { data: prod } = await (supabase as any)
-        .from("products")
-        .select("id,name,stock,average_cost,selling_price,buying_price,last_purchase_price,category,image_url,preferred_supplier_id,pricing_strategy,target_profit_margin,markup_pct,fixed_profit")
-        .eq("id", productId)
-        .maybeSingle();
-      if (!prod) continue;
-
-
-      const prevStock = Number(prod.stock || 0);
-      const prevAvg = Number((prod as any).average_cost || prod.last_purchase_price || prod.buying_price || 0);
-      const qty = Number(r.received_quantity);
-      const unitCost = Number(r.unit_cost || 0);
-      const newStock = Math.max(0, prevStock + direction * qty);
-
-      let newAvg = prevAvg;
-      if (direction === 1) {
-        newAvg = weightedAverageCost(prevStock, prevAvg, qty, unitCost);
-      } else if (newStock === 0) {
-        // On full reversal, keep previous avg cost as historical reference — don't reset.
-        newAvg = prevAvg;
-      }
-
-      const update: any = { stock: newStock, average_cost: newAvg };
-      if (direction === 1 && lineCategory && !prod.category) {
-        update.category = lineCategory;
-      }
-      if (direction === 1 && lineImage && !prod.image_url) {
-        update.image_url = lineImage;
-      }
-      if (direction === 1 && supplierId && !prod.preferred_supplier_id) {
-        update.preferred_supplier_id = supplierId;
-      }
-      if (direction === 1) {
-        update.last_purchase_price = unitCost;
-        update.last_purchase_date = new Date().toISOString();
-      }
-      await supabase.from("products").update(update).eq("id", productId);
-
-      // Log purchase history (only on inbound movement)
-      if (direction === 1 && tenantId) {
-        await (supabase as any).from("product_purchase_history").insert({
-          tenant_id: tenantId,
-          product_id: productId,
-          supplier_id: supplierId || null,
-          grn_id: grnId || null,
-          purchase_order_id: purchaseOrderId || null,
-          quantity: qty,
-          unit_cost: unitCost,
-          previous_stock: prevStock,
-          previous_average_cost: prevAvg,
-          new_stock: newStock,
-          new_average_cost: newAvg,
-        });
-
-        const resolved = resolvePricing(ctx, prod as any);
-        const review = evaluatePricing({
-          productId,
-          productName: prod.name,
-          previousAverageCost: prevAvg,
-          newAverageCost: newAvg,
-          currentSellingPrice: Number(prod.selling_price || 0),
-          settings,
-          resolved,
-        });
-
-        // Persist the recommendation so it can be shown later on the product page.
-        if (resolved.suggests && review.suggestedSellingPrice > 0) {
-          await (supabase as any).from("products").update({
-            suggested_selling_price: review.suggestedSellingPrice,
-          }).eq("id", productId);
-        }
-
-        const t = ctx.tenant;
-        const keep =
-          t.enable_price_advisor &&
-          resolved.suggests &&
-          !(review.case === "low_margin" && !t.enable_low_margin_alerts) &&
-          !(review.case === "below_cost" && !t.enable_below_cost_warnings);
-        if (keep) reviews.push(review);
-      }
-
-    }
-    return { created, reviews };
-  };
-
-  const maybeMarkPoReceived = async (poId: string | null) => {
-    if (!poId) return;
-    const { data: poItems } = await (supabase as any)
-      .from("purchase_order_items").select("id,quantity").eq("purchase_order_id", poId);
-    const { data: gids } = await (supabase as any)
-      .from("goods_received_notes").select("id").eq("purchase_order_id", poId).eq("status", "approved");
-    const ids = (gids || []).map((g: any) => g.id);
-    if (!ids.length) return;
-    const { data: rcv } = await (supabase as any)
-      .from("grn_items").select("purchase_order_item_id, received_quantity").in("grn_id", ids);
-    const sumMap = new Map<string, number>();
-    for (const r of (rcv || [])) {
-      sumMap.set(r.purchase_order_item_id, (sumMap.get(r.purchase_order_item_id) || 0) + Number(r.received_quantity));
-    }
-    const fullyReceived = (poItems || []).every((it: any) =>
-      (sumMap.get(it.id) || 0) >= Number(it.quantity));
-    const anyReceived = (poItems || []).some((it: any) => (sumMap.get(it.id) || 0) > 0);
-    if (fullyReceived) {
-      await (supabase as any).from("purchase_orders")
-        .update({ status: "received", received_at: new Date().toISOString() })
-        .eq("id", poId);
-    } else if (anyReceived) {
-      await (supabase as any).from("purchase_orders")
-        .update({ status: "partially_received" })
-        .eq("id", poId);
-    }
+      if (status === "approved") await showPostingFollowUps(data, selSupplier);
+    } catch (error: any) { toast.error(error.message || "Failed to save receipt"); }
+    finally { postingBusy.current = false; setSaving(false); }
   };
 
   // After approval, offer to add received items that aren't yet in the supplier's catalogue.
@@ -537,7 +310,7 @@ const GoodsReceivedNotes = () => {
   const saveCatalogueOffer = async () => {
     const chosen = catalogueOfferItems.filter(i => i.selected && i.unit_cost > 0 && i.name);
     if (!chosen.length) { setCatalogueOfferOpen(false); return; }
-    const { data: profile } = await supabase.from("profiles").select("tenant_id").eq("id", user!.id).maybeSingle();
+    const { data: profile } = await supabase.from("profiles").select("tenant_id").eq("id", user?.id).maybeSingle();
     if (!profile?.tenant_id) return;
     const rows = chosen.map(i => ({
       tenant_id: profile.tenant_id,
@@ -557,47 +330,44 @@ const GoodsReceivedNotes = () => {
   };
 
   const approveDraft = async (g: GRN) => {
-    const { data: rows } = await (supabase as any)
-      .from("grn_items").select("*").eq("grn_id", g.id);
-    if (!rows?.length) { toast.error("No items"); return; }
-    const { data: profile } = await supabase.from("profiles").select("tenant_id").eq("id", user!.id).maybeSingle();
-    const { created, reviews } = await applyStockMovement(rows, +1, profile?.tenant_id, g.supplier_id, g.id, g.purchase_order_id);
-    await (supabase as any).from("goods_received_notes").update({
-      status: "approved", approved_by: user!.id, approved_at: new Date().toISOString(),
-    }).eq("id", g.id);
-    await maybeMarkPoReceived(g.purchase_order_id);
-    await (supabase as any).from("grn_audit_log").insert({
-      grn_id: g.id, tenant_id: profile?.tenant_id, user_id: user!.id, action: "approved",
-      details: { created_products: created },
-    });
-    if (created > 0) toast.success(`${created} new product${created > 1 ? "s" : ""} added to inventory`);
-    toast.success("GRN approved");
-    if (reviews.length) {
-      setAdvisorReviews(reviews);
-      setAdvisorOpen(true);
-    }
-    await offerCatalogueForNewItems(g.supplier_id, rows);
-    load();
+    if (postingBusy.current) return;
+    postingBusy.current = true; setSaving(true);
+    try {
+      const { data, error } = await supabase.rpc("approve_goods_receipt", { _grn: g.id });
+      if (error) throw error;
+      notifyFinancialChange(); await load(); toast.success("GRN approved");
+      await showPostingFollowUps(data, g.supplier_id);
+    } catch (error: any) { toast.error(error.message || "Receipt approval failed"); }
+    finally { postingBusy.current = false; setSaving(false); }
   };
 
   const doReverse = async () => {
-    if (!reverseOpen) return;
+    if (!reverseOpen || postingBusy.current) return;
     if (!reverseReason.trim()) { toast.error("Reason is required"); return; }
-    const g = reverseOpen;
-    const { data: rows } = await (supabase as any).from("grn_items").select("*").eq("grn_id", g.id);
-    if (g.status === "approved") await applyStockMovement(rows || [], -1);
-    await (supabase as any).from("goods_received_notes").update({
-      status: "reversed", reversed_by: user!.id,
-      reversed_at: new Date().toISOString(), reversal_reason: reverseReason,
-    }).eq("id", g.id);
-    const { data: profile } = await supabase.from("profiles").select("tenant_id").eq("id", user!.id).maybeSingle();
-    await (supabase as any).from("grn_audit_log").insert({
-      grn_id: g.id, tenant_id: profile?.tenant_id, user_id: user!.id,
-      action: "reversed", details: { reason: reverseReason },
-    });
-    toast.success("GRN reversed");
-    setReverseOpen(null); setReverseReason("");
-    load();
+    postingBusy.current = true; setSaving(true);
+    try {
+      const { error } = await supabase.rpc("reverse_goods_receipt", { _grn: reverseOpen.id, _reason: reverseReason.trim() });
+      if (error) throw error;
+      notifyFinancialChange(); toast.success("GRN reversed with compensating inventory history");
+      setReverseOpen(null); setReverseReason(""); setReversalBlocked(false); await load();
+    } catch (error: any) {
+      setReversalBlocked(true); toast.error(error.message || "Reversal was not posted");
+    } finally { postingBusy.current = false; setSaving(false); }
+  };
+
+  const requestReconciliation = async () => {
+    if (!reverseOpen || !reverseReason.trim() || postingBusy.current) return;
+    postingBusy.current = true; setSaving(true);
+    try {
+      const { error } = await supabase.rpc("request_inventory_reconciliation", {
+        _grn: reverseOpen.id, _reason: reverseReason.trim(),
+        _proposal: { action: "review_receipt_reversal", original_grn: reverseOpen.grn_number },
+      });
+      if (error) throw error;
+      toast.success("Owner review request recorded. Inventory and historical records remain unchanged.");
+      setReverseOpen(null); setReversalBlocked(false);
+    } catch (error: any) { toast.error(error.message); }
+    finally { postingBusy.current = false; setSaving(false); }
   };
 
   const openView = async (g: GRN) => {
@@ -937,8 +707,8 @@ const GoodsReceivedNotes = () => {
                     Approve
                   </Button>
                 )}
-                {isAdmin && viewing.status !== "reversed" && (
-                  <Button variant="destructive" onClick={() => { setReverseOpen(viewing); setViewing(null); }}>
+                {isAdmin && viewing.status === "approved" && (
+                  <Button variant="destructive" onClick={() => { setReversalBlocked(false); setReverseOpen(viewing); setViewing(null); }}>
                     <RotateCcw className="h-4 w-4 mr-1" />Reverse
                   </Button>
                 )}
@@ -960,7 +730,8 @@ const GoodsReceivedNotes = () => {
           <Textarea placeholder="Reason for reversal" value={reverseReason} onChange={e => setReverseReason(e.target.value)} />
           <DialogFooter>
             <Button variant="outline" onClick={() => setReverseOpen(null)}>Cancel</Button>
-            <Button variant="destructive" onClick={doReverse}>Reverse GRN</Button>
+            <Button variant="destructive" onClick={doReverse} disabled={saving}>Reverse GRN</Button>
+            {reversalBlocked && <Button variant="outline" onClick={requestReconciliation} disabled={saving || !reverseReason.trim()}>Request owner review</Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>

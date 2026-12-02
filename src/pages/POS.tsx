@@ -25,6 +25,7 @@ import { format } from "date-fns";
 import WhatsAppSendDialog from "@/components/WhatsAppSendDialog";
 import type { ReceiptData } from "@/lib/whatsapp";
 import { getPOSUnitPrice } from "@/lib/posPricing";
+import { postCheckout, assignSaleCustomer, pendingCheckoutPayload, type CheckoutResult } from "@/lib/financialPosting";
 
 interface Product {
   id: string;
@@ -71,6 +72,7 @@ interface ShopInfo {
 }
 
 interface CompletedSale {
+  saleId: string;
   invoiceId: string;
   items: CartItem[];
   subtotal: number;
@@ -110,6 +112,8 @@ const POS = () => {
   const [userName, setUserName] = useState<string>("User");
   const [currentTime, setCurrentTime] = useState<string>("");
   const [loading, setLoading] = useState(false);
+  const [hasPendingCheckout, setHasPendingCheckout] = useState(false);
+  useEffect(() => { setHasPendingCheckout(!!user && !!pendingCheckoutPayload(user.id)); }, [user?.id]);
   const [quickStats, setQuickStats] = useState<QuickStats>({
     salesToday: 0, transactionsToday: 0, topItem: "N/A"
   });
@@ -484,76 +488,26 @@ const POS = () => {
     const total = subtotal - discountAmount;
     const profit = saleItems.reduce((s, i) => s + (i.selling_price - costOf(i)) * i.quantity, 0) - discountAmount;
 
-    // Customer: match existing or create new
-    let custId: string | null = null;
-    let custName = "";
-    let custPhone: string | null = null;
-    let custEmail: string | null = null;
-    if (data.customer) {
-      if (data.customer.id) {
-        const found = customers.find(c => c.id === data.customer!.id);
-        custId = data.customer.id;
-        custName = found?.name || data.customer.name;
-        custPhone = found?.phone || null;
-        custEmail = found?.email || null;
-      } else if (data.customer.name) {
-        try {
-          const { data: created } = await supabase.from("customers")
-            .insert({ tenant_id: tenantId, name: data.customer.name })
-            .select().single();
-          if (created) {
-            custId = created.id; custName = created.name;
-            setCustomers(prev => [...prev, created]);
-            notes.push(`New customer ${created.name} created.`);
-          } else custName = data.customer.name;
-        } catch { custName = data.customer.name; }
-      }
-    }
-
+    const voiceCustomer = data.customer;
+    let custName = voiceCustomer?.name || "";
+    const foundCustomer = voiceCustomer?.id ? customers.find(c => c.id === voiceCustomer.id) : null;
+    const custPhone = foundCustomer?.phone || null;
+    const custEmail = foundCustomer?.email || null;
     const payMethod = data.payment?.method || "cash";
     const amountReceived = data.payment?.amount ?? null;
     const change = amountReceived != null ? Math.max(0, amountReceived - total) : null;
-    if (amountReceived != null && amountReceived < total) {
-      notes.push(`Amount received ${formatCurrency(amountReceived)} is less than the total. Balance: ${formatCurrency(total - amountReceived)}.`);
-    }
 
     setLoading(true);
     try {
-      for (const item of saleItems) {
-        const itemSubtotal = item.selling_price * item.quantity;
-        const ratio = subtotal > 0 ? itemSubtotal / subtotal : 0;
-        const itemDiscount = discountAmount * ratio;
-        const { error: txErr } = await supabase.from("transactions").insert({
-          tenant_id: tenantId, product_id: item.id, product_name: item.name,
-          quantity: item.quantity, unit_price: item.selling_price,
-          total_amount: itemSubtotal - itemDiscount,
-          profit: (item.selling_price - costOf(item)) * item.quantity - itemDiscount,
-          average_cost_at_sale: costOf(item),
-          payment_method: payMethod, created_by: user.id,
-          discount_type: appliedDiscount?.kind || null,
-          discount_value: appliedDiscount?.value || 0,
-          discount_amount: itemDiscount,
-        } as any);
-        if (txErr) throw txErr;
-        const { error: stockErr } = await supabase.from("products").update({ stock: item.stock - item.quantity }).eq("id", item.id);
-        if (stockErr) throw stockErr;
-      }
-
-      const { data: paymentData, error: paymentError } = await supabase.from("payments").insert({
-        tenant_id: tenantId, amount: total, payment_method: payMethod,
-        payment_status: "completed",
-        customer_id: custId, customer_name: custName || null,
-        payment_date: new Date().toISOString(),
-        notes: `Speak Receipt sale — ${saleItems.length} item(s)` +
-          (amountReceived != null ? ` | Paid: ${formatCurrency(amountReceived)} | Change: ${formatCurrency(change || 0)}` : ""),
-      }).select().single();
-      if (paymentError) throw paymentError;
-
-      await supabase.from("payment_items").insert(saleItems.map(item => ({
-        payment_id: paymentData.id, product_id: item.id, product_name: item.name,
-        quantity: item.quantity, price: item.selling_price, total_price: item.selling_price * item.quantity,
-      })));
-
+      const posted = await postCheckout(user.id, {
+        items: saleItems.map(item => ({ product_id: item.id, quantity: item.quantity, unit_price: item.selling_price })),
+        payment_method: payMethod,
+        customer_id: voiceCustomer?.id || null,
+        new_customer_name: !voiceCustomer?.id ? voiceCustomer?.name || null : null,
+        amount_received: amountReceived,
+        discount: appliedDiscount,
+      });
+      custName = posted.customer_name || "";
       // Audit log — full voice transaction including payment details
       try {
         await (supabase as any).from("voice_sale_logs").insert(
@@ -569,19 +523,13 @@ const POS = () => {
         );
       } catch (e) { console.error("Voice audit log failed", e); }
 
-      const now = new Date();
-      const invoiceId = `INV-${format(now, "yyyyMMddHHmmss")}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-      const sale: CompletedSale = {
-        invoiceId, items: [...saleItems], subtotal, discount: discountAmount, total, profit,
-        paymentMethod: payMethod, customerName: custName, date: now, paymentId: paymentData.id,
-        amountReceived, change,
-      };
+      const sale = completedFromPosting(posted, saleItems);
       setCompletedSale(sale);
       setReceiptDialogOpen(true);
 
       setCart([]); setPaymentMethod("cash"); setDiscountType("percentage"); setDiscountValue("");
       setPromoCode(""); setValidatedPromo(null); setCustomerName("");
-      fetchProducts(); fetchQuickStats();
+      fetchProducts(); fetchQuickStats(); fetchCustomers();
 
       if (data.receiptAction) {
         const action = data.receiptAction;
@@ -602,7 +550,7 @@ const POS = () => {
       toast({ title: "Error", description: error.message || "Failed to complete sale", variant: "destructive" });
       return `Sale failed. ${error.message || ""}`;
     } finally {
-      setLoading(false);
+      setLoading(false); setHasPendingCheckout(!!pendingCheckoutPayload(user.id));
     }
   };
 
@@ -738,160 +686,91 @@ const POS = () => {
   const handleDownloadReceipt = async () => { if (!completedSale) return; const doc = await generateReceiptPDF(completedSale); doc.save(`receipt-${completedSale.invoiceId}.pdf`); };
   const handlePrintReceipt = async () => { if (!completedSale) return; const doc = await generateReceiptPDF(completedSale); doc.autoPrint(); window.open(doc.output("bloburl"), "_blank"); };
 
+  const completedFromPosting = (posted: CheckoutResult, source: CartItem[]): CompletedSale => ({
+    saleId: posted.sale_id, invoiceId: posted.invoice_number,
+    items: posted.items.map(line => {
+      const item = source.find(product => product.id === line.product_id);
+      return { ...item, id: line.product_id, name: line.product_name, quantity: Number(line.quantity),
+        selling_price: Number(line.unit_price), buying_price: item?.buying_price || 0,
+        average_cost: Number(line.average_cost_at_sale), stock: item?.stock || 0,
+        image_url: item?.image_url || null, barcode: item?.barcode || null,
+        description: item?.description || null, category: item?.category || "Others",
+        low_stock_threshold: item?.low_stock_threshold || 0 };
+    }),
+    subtotal: Number(posted.subtotal), discount: Number(posted.discount), total: Number(posted.total),
+    profit: Number(posted.profit), paymentMethod: posted.payment_method,
+    customerName: posted.customer_name || "", date: new Date(posted.created_at), paymentId: posted.payment_id,
+    amountReceived: Number(posted.amount_received), change: Number(posted.change),
+  });
+
+  const recoverCheckout = async () => {
+    if (!user || loading) return;
+    const payload = pendingCheckoutPayload(user.id);
+    if (!payload) { setHasPendingCheckout(false); return; }
+    setLoading(true);
+    try {
+      const posted = await postCheckout(user.id, payload);
+      setCompletedSale(completedFromPosting(posted, cart.length ? cart : products.map(product => ({ ...product, quantity: 1 }))));
+      setHasPendingCheckout(false); setCart([]);
+      if (payload.pending_customer && !posted.customer_name) setCustomerModalOpen(true); else setReceiptDialogOpen(true);
+      fetchProducts(); fetchQuickStats();
+    } catch (error: any) {
+      setHasPendingCheckout(!!pendingCheckoutPayload(user.id));
+      toast({ title: "Checkout recovery", description: error.message, variant: "destructive" });
+    } finally { setLoading(false); }
+  };
+
   const handleCheckout = async () => {
     if (cart.length === 0) { toast({ title: "Empty Cart", description: "Please add items to cart before checkout", variant: "destructive" }); return; }
     if (!user || !tenantId) { toast({ title: "Error", description: "User session not found", variant: "destructive" }); return; }
     setLoading(true);
     try {
-      const discountAmount = calculateDiscount();
-      const subtotal = calculateSubtotal();
-      const total = calculateTotal();
-      const profit = calculateProfit();
-
-      if (discountType === "promo" && validatedPromo) {
-        const src = (validatedPromo as any)._source;
-        if (src === "promotions") {
-          await supabase.from("promotions").update({ current_redemptions: (validatedPromo.times_used || 0) + 1 } as any).eq("id", validatedPromo.id);
-        } else {
-          await supabase.from("promo_codes").update({ times_used: (validatedPromo.times_used || 0) + 1 }).eq("id", validatedPromo.id);
-        }
-      }
-
-      for (const item of cart) {
-        const itemSubtotal = item.selling_price * item.quantity;
-        const itemDiscountRatio = subtotal > 0 ? itemSubtotal / subtotal : 0;
-        const itemDiscount = discountAmount * itemDiscountRatio;
-        const totalAmount = itemSubtotal - itemDiscount;
-        const itemProfit = (item.selling_price - costOf(item)) * item.quantity - itemDiscount;
-
-        const { error: transactionError } = await supabase.from("transactions").insert({
-          tenant_id: tenantId, product_id: item.id, product_name: item.name,
-          quantity: item.quantity, unit_price: item.selling_price,
-          total_amount: totalAmount, profit: itemProfit, payment_method: paymentMethod,
-          created_by: user.id,
-          average_cost_at_sale: costOf(item),
-          discount_type: discountAmount > 0 ? discountType : null,
-          discount_value: discountAmount > 0 ? (discountType === "promo" ? validatedPromo?.discount_value : parseFloat(discountValue)) : 0,
-          promo_code: discountType === "promo" ? promoCode.toUpperCase() : null,
-          discount_amount: itemDiscount
-        } as any);
-        if (transactionError) throw transactionError;
-
-        const { error: stockError } = await supabase.from("products").update({ stock: item.stock - item.quantity }).eq("id", item.id);
-        if (stockError) throw stockError;
-      }
-
-      // AUTO-CREATE PAYMENT RECORD with "pending_customer" status
-      const { data: paymentData, error: paymentError } = await supabase.from("payments").insert({
-        tenant_id: tenantId,
-        amount: total,
-        payment_method: paymentMethod,
-        payment_status: customerName ? "completed" : "pending_customer",
-        customer_name: customerName || null,
-        payment_date: new Date().toISOString(),
-        notes: `POS Sale - ${cart.length} item(s)`,
-      }).select().single();
-
-      if (paymentError) throw paymentError;
-
-      // Create payment items
-      const paymentItems = cart.map(item => ({
-        payment_id: paymentData.id,
-        product_id: item.id,
-        product_name: item.name,
-        quantity: item.quantity,
-        price: item.selling_price,
-        total_price: item.selling_price * item.quantity,
-      }));
-      await supabase.from("payment_items").insert(paymentItems);
-
-      // Build completed sale for receipt
-      const now = new Date();
-      const invoiceId = `INV-${format(now, "yyyyMMddHHmmss")}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-      const sale: CompletedSale = { invoiceId, items: [...cart], subtotal, discount: discountAmount, total, profit, paymentMethod, customerName, date: now, paymentId: paymentData.id };
-      setCompletedSale(sale);
-
-      // If no customer was set, show customer selection modal; otherwise show receipt
-      if (!customerName) {
-        setCustomerModalOpen(true);
-      } else {
-        setReceiptDialogOpen(true);
-      }
-
+      const posted = await postCheckout(user.id, {
+        items: cart.map(item => ({ product_id: item.id, quantity: item.quantity, unit_price: item.selling_price })),
+        payment_method: paymentMethod, customer_name: customerName || null, pending_customer: !customerName,
+        discount: discountType === "promo" && validatedPromo
+          ? { kind: "promo", value: 0, id: validatedPromo.id, source: validatedPromo._source }
+          : { kind: discountType === "fixed" ? "fixed" : "percentage", value: Number(discountValue || 0) },
+      });
+      setCompletedSale(completedFromPosting(posted, cart));
+      if (!customerName) setCustomerModalOpen(true); else setReceiptDialogOpen(true);
       setCart([]); setPaymentMethod("cash"); setDiscountType("percentage"); setDiscountValue("");
       setPromoCode(""); setValidatedPromo(null); setCustomerName("");
       fetchProducts(); fetchQuickStats();
     } catch (error: any) {
       toast({ title: "Error", description: error.message || "Failed to complete sale", variant: "destructive" });
-    } finally {
-      setLoading(false);
-    }
+    } finally { setLoading(false); setHasPendingCheckout(!!pendingCheckoutPayload(user.id)); }
   };
 
-  // Assign customer to the completed payment
   const handleAssignCustomer = async (customerId: string | null, custName: string | null) => {
-    if (!completedSale) return;
+    if (!completedSale || savingCustomer) return;
     setSavingCustomer(true);
     try {
-      const { error } = await supabase.from("payments").update({
-        customer_id: customerId,
-        customer_name: custName,
-        payment_status: "completed",
-      }).eq("id", completedSale.paymentId);
-
-      if (error) throw error;
-
-      setCompletedSale({ ...completedSale, customerName: custName || "" });
+      const assigned = await assignSaleCustomer(completedSale.paymentId, customerId);
+      setCompletedSale({ ...completedSale, customerName: assigned.customer_name || "" });
       toast({ title: "Customer Added", description: custName ? `Assigned to ${custName}` : "Payment completed" });
-      setCustomerModalOpen(false);
-      setReceiptDialogOpen(true);
+      setCustomerModalOpen(false); setReceiptDialogOpen(true);
     } catch (error: any) {
       toast({ title: "Error", description: error.message, variant: "destructive" });
-    } finally {
-      setSavingCustomer(false);
-    }
+    } finally { setSavingCustomer(false); }
   };
 
   const handleCreateAndAssignCustomer = async () => {
-    if (!newCustomerName.trim() || !tenantId) return;
+    if (!completedSale || !newCustomerName.trim() || savingCustomer) return;
     setSavingCustomer(true);
     try {
-      const { data, error } = await supabase.from("customers").insert({
-        tenant_id: tenantId,
-        name: newCustomerName.trim(),
-        phone: newCustomerPhone || null,
-        email: newCustomerEmail || null,
-      }).select().single();
-
-      if (error) throw error;
-
-      // Add to local list
-      setCustomers(prev => [...prev, data]);
-      await handleAssignCustomer(data.id, data.name);
-      setAddCustomerMode(false);
-      setNewCustomerName(""); setNewCustomerPhone(""); setNewCustomerEmail("");
+      const assigned = await assignSaleCustomer(completedSale.paymentId, null, {
+        name: newCustomerName.trim(), phone: newCustomerPhone, email: newCustomerEmail,
+      });
+      setCompletedSale({ ...completedSale, customerName: assigned.customer_name || "" });
+      setCustomerModalOpen(false); setReceiptDialogOpen(true); setAddCustomerMode(false);
+      setNewCustomerName(""); setNewCustomerPhone(""); setNewCustomerEmail(""); fetchCustomers();
     } catch (error: any) {
       toast({ title: "Error", description: error.message, variant: "destructive" });
-      setSavingCustomer(false);
-    }
+    } finally { setSavingCustomer(false); }
   };
 
-  const handleSkipCustomer = async () => {
-    if (!completedSale) return;
-    // Mark as completed even without customer
-    setSavingCustomer(true);
-    try {
-      await supabase.from("payments").update({ payment_status: "completed" }).eq("id", completedSale.paymentId);
-      setCustomerModalOpen(false);
-      setReceiptDialogOpen(true);
-    } catch {
-      // still show receipt
-      setCustomerModalOpen(false);
-      setReceiptDialogOpen(true);
-    } finally {
-      setSavingCustomer(false);
-    }
-  };
+  const handleSkipCustomer = async () => handleAssignCustomer(null, null);
 
   const filteredCustomers = customers.filter(c =>
     c.name.toLowerCase().includes(customerSearch.toLowerCase()) ||
@@ -1124,6 +1003,7 @@ const POS = () => {
                 ))}
               </div>
 
+              {hasPendingCheckout && <Button variant="outline" onClick={recoverCheckout} disabled={loading} className="w-full mt-3">Recover pending checkout</Button>}
               <Button onClick={handleCheckout} disabled={loading || cart.length === 0} className="w-full mt-3 text-sm whitespace-normal" size="lg">
                 {loading ? "Processing..." : `Checkout • ${formatCurrency(calculateTotal())}`}
               </Button>

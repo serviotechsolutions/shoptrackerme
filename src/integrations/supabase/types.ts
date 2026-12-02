@@ -193,6 +193,8 @@ export type Database = {
         Row: {
           approved_at: string | null
           approved_by: string | null
+          create_payload: Json | null
+          create_request_id: string | null
           created_at: string
           created_by: string | null
           delivery_note_ref: string | null
@@ -201,10 +203,13 @@ export type Database = {
           id: string
           invoice_ref: string | null
           notes: string | null
+          posting_result: Json | null
+          posting_version: number | null
           purchase_order_id: string | null
           received_by: string | null
           received_date: string
           reversal_reason: string | null
+          reversal_result: Json | null
           reversed_at: string | null
           reversed_by: string | null
           status: string
@@ -217,6 +222,8 @@ export type Database = {
         Insert: {
           approved_at?: string | null
           approved_by?: string | null
+          create_payload?: Json | null
+          create_request_id?: string | null
           created_at?: string
           created_by?: string | null
           delivery_note_ref?: string | null
@@ -225,10 +232,13 @@ export type Database = {
           id?: string
           invoice_ref?: string | null
           notes?: string | null
+          posting_result?: Json | null
+          posting_version?: number | null
           purchase_order_id?: string | null
           received_by?: string | null
           received_date?: string
           reversal_reason?: string | null
+          reversal_result?: Json | null
           reversed_at?: string | null
           reversed_by?: string | null
           status?: string
@@ -240,6 +250,8 @@ export type Database = {
         Update: {
           approved_at?: string | null
           approved_by?: string | null
+          create_payload?: Json | null
+          create_request_id?: string | null
           created_at?: string
           created_by?: string | null
           delivery_note_ref?: string | null
@@ -248,10 +260,13 @@ export type Database = {
           id?: string
           invoice_ref?: string | null
           notes?: string | null
+          posting_result?: Json | null
+          posting_version?: number | null
           purchase_order_id?: string | null
           received_by?: string | null
           received_date?: string
           reversal_reason?: string | null
+          reversal_result?: Json | null
           reversed_at?: string | null
           reversed_by?: string | null
           status?: string
@@ -332,6 +347,7 @@ export type Database = {
       }
       grn_items: {
         Row: {
+          category: string | null
           created_at: string
           excess_accepted: boolean
           grn_id: string
@@ -344,10 +360,12 @@ export type Database = {
           purchase_order_item_id: string | null
           received_quantity: number
           total_cost: number
+          unit: string | null
           unit_cost: number
         }
         ComputedFields: never
         Insert: {
+          category?: string | null
           created_at?: string
           excess_accepted?: boolean
           grn_id: string
@@ -360,9 +378,11 @@ export type Database = {
           purchase_order_item_id?: string | null
           received_quantity?: number
           total_cost?: number
+          unit?: string | null
           unit_cost?: number
         }
         Update: {
+          category?: string | null
           created_at?: string
           excess_accepted?: boolean
           grn_id?: string
@@ -375,6 +395,7 @@ export type Database = {
           purchase_order_item_id?: string | null
           received_quantity?: number
           total_cost?: number
+          unit?: string | null
           unit_cost?: number
         }
         Relationships: [
@@ -397,6 +418,55 @@ export type Database = {
             columns: ["purchase_order_item_id"]
             isOneToOne: false
             referencedRelation: "purchase_order_items"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      inventory_adjustment_requests: {
+        Row: {
+          actor_id: string
+          created_at: string
+          grn_id: string
+          id: string
+          proposal: NonNullable<Json>
+          reason: string
+          status: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id: string
+          created_at?: string
+          grn_id: string
+          id?: string
+          proposal: NonNullable<Json>
+          reason: string
+          status?: string
+          tenant_id: string
+        }
+        Update: {
+          actor_id?: string
+          created_at?: string
+          grn_id?: string
+          id?: string
+          proposal?: NonNullable<Json>
+          reason?: string
+          status?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inventory_adjustment_requests_grn_id_fkey"
+            columns: ["grn_id"]
+            isOneToOne: false
+            referencedRelation: "goods_received_notes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "inventory_adjustment_requests_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
             referencedColumns: ["id"]
           },
         ]
@@ -624,6 +694,7 @@ export type Database = {
           amount_received: number | null
           change_amount: number | null
           created_at: string
+          customer_assignment_history: Json | null
           customer_id: string | null
           customer_name: string | null
           customer_phone: string | null
@@ -633,6 +704,8 @@ export type Database = {
           payment_method: string
           payment_status: string
           posted_version: number | null
+          recording_payload: Json | null
+          recording_request_id: string | null
           reference_number: string | null
           sale_id: string | null
           tenant_id: string
@@ -645,6 +718,7 @@ export type Database = {
           amount_received?: number | null
           change_amount?: number | null
           created_at?: string
+          customer_assignment_history?: Json | null
           customer_id?: string | null
           customer_name?: string | null
           customer_phone?: string | null
@@ -654,6 +728,8 @@ export type Database = {
           payment_method: string
           payment_status?: string
           posted_version?: number | null
+          recording_payload?: Json | null
+          recording_request_id?: string | null
           reference_number?: string | null
           sale_id?: string | null
           tenant_id: string
@@ -665,6 +741,7 @@ export type Database = {
           amount_received?: number | null
           change_amount?: number | null
           created_at?: string
+          customer_assignment_history?: Json | null
           customer_id?: string | null
           customer_name?: string | null
           customer_phone?: string | null
@@ -674,6 +751,8 @@ export type Database = {
           payment_method?: string
           payment_status?: string
           posted_version?: number | null
+          recording_payload?: Json | null
+          recording_request_id?: string | null
           reference_number?: string | null
           sale_id?: string | null
           tenant_id?: string
@@ -783,6 +862,7 @@ export type Database = {
           supplier_product_code: string | null
           target_profit_margin: number | null
           tenant_id: string
+          unit: string | null
           updated_at: string
         }
         ComputedFields: never
@@ -812,6 +892,7 @@ export type Database = {
           supplier_product_code?: string | null
           target_profit_margin?: number | null
           tenant_id: string
+          unit?: string | null
           updated_at?: string
         }
         Update: {
@@ -840,6 +921,7 @@ export type Database = {
           supplier_product_code?: string | null
           target_profit_margin?: number | null
           tenant_id?: string
+          unit?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -2419,6 +2501,15 @@ export type Database = {
     }
     Functions: {
       accept_invitation: { Args: { _token: string }; Returns: Json }
+      approve_goods_receipt: { Args: { _grn: string }; Returns: Json }
+      assign_payment_customer: {
+        Args: {
+          _customer_id: string
+          _new_customer?: Json
+          _payment_id: string
+        }
+        Returns: Json
+      }
       assign_sale_customer: {
         Args: {
           _customer_id: string
@@ -2431,6 +2522,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      create_goods_receipt: {
+        Args: { _approve?: boolean; _payload: Json; _request_id: string }
+        Returns: Json
+      }
       get_user_tenant_id: { Args: { _user_id: string }; Returns: string }
       has_role: {
         Args: {
@@ -2441,6 +2536,34 @@ export type Database = {
       }
       post_checkout: {
         Args: { _payload: Json; _request_id: string }
+        Returns: Json
+      }
+      record_direct_inventory_adjustment: {
+        Args: {
+          _new_cost: number
+          _new_stock: number
+          _old_cost: number
+          _old_stock: number
+          _product: string
+          _qty: number
+          _tenant: string
+        }
+        Returns: undefined
+      }
+      record_standalone_payment: {
+        Args: { _payload: Json; _request_id: string }
+        Returns: string
+      }
+      refresh_po_receipts: {
+        Args: { _po: string; _tenant: string }
+        Returns: undefined
+      }
+      request_inventory_reconciliation: {
+        Args: { _grn: string; _proposal?: Json; _reason: string }
+        Returns: string
+      }
+      reverse_goods_receipt: {
+        Args: { _grn: string; _reason: string }
         Returns: Json
       }
     }

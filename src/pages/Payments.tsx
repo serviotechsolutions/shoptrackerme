@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import DashboardLayout from '@/components/DashboardLayout';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -14,6 +14,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { format } from 'date-fns';
+import { assignSaleCustomer, notifyFinancialChange } from "@/lib/financialPosting";
+import { useFinancialRefresh } from "@/hooks/useFinancialRefresh";
 import ReceiptGenerator from '@/components/ReceiptGenerator';
 import { useUserRole } from '@/hooks/useUserRole';
 
@@ -77,6 +79,9 @@ const Payments = () => {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const recording = useRef<{ id: string; payload: string } | null>(null);
+  const recordingBusy = useRef(false);
+  const [recordingPayment, setRecordingPayment] = useState(false);
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
   const [customerDialogOpen, setCustomerDialogOpen] = useState(false);
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
@@ -118,9 +123,14 @@ const Payments = () => {
     fetchData();
   }, []);
 
+  useFinancialRefresh(() => { void fetchData(); });
+
   const fetchData = async () => {
     try {
-      const { data: profile } = await supabase.from('profiles').select('tenant_id').single();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+      const { data: profile, error: profileError } = await supabase.from('profiles').select('tenant_id').eq('id', user.id).single();
+      if (profileError) throw profileError;
       if (profile) {
         setTenantId(profile.tenant_id);
         
@@ -213,57 +223,29 @@ const Payments = () => {
   const getCartTotal = () => cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
 
   const handleCreatePayment = async () => {
-    try {
-      if (cart.length === 0) {
-        toast({ title: 'Validation Error', description: 'Please add at least one product', variant: 'destructive' });
-        return;
-      }
-      if (!tenantId) throw new Error('Tenant ID not found');
-
-      const totalAmount = getCartTotal();
-      const customerId = newPayment.customer_id === 'none' ? null : newPayment.customer_id;
-      const selectedCustomer = customers.find(c => c.id === customerId);
-
-      const { data: paymentData, error: paymentError } = await supabase
-        .from('payments')
-        .insert({
-          tenant_id: tenantId,
-          amount: totalAmount,
-          payment_method: newPayment.payment_method,
-          payment_status: 'completed',
-          customer_id: customerId,
-          customer_name: selectedCustomer?.name || null,
-          reference_number: newPayment.reference_number || null,
-          notes: newPayment.notes || null,
-          payment_date: new Date().toISOString()
-        })
-        .select()
-        .single();
-
-      if (paymentError) throw paymentError;
-
-      const paymentItems = cart.map(item => ({
-        payment_id: paymentData.id,
-        product_id: item.product_id,
-        product_name: item.product_name,
-        quantity: item.quantity,
-        price: item.price,
-        total_price: item.price * item.quantity
-      }));
-
-      const { error: itemsError } = await supabase.from('payment_items').insert(paymentItems);
-      if (itemsError) throw itemsError;
-
-      toast({ title: 'Success', description: 'Payment recorded successfully' });
-      setPaymentDialogOpen(false);
-      setCart([]);
-      setProductSearch('');
-      setNewPayment({ customer_id: 'none', payment_method: 'cash', reference_number: '', notes: '' });
-      fetchData();
-    } catch (error) {
-      console.error('Error creating payment:', error);
-      toast({ title: 'Error', description: 'Failed to record payment', variant: 'destructive' });
+    if (recordingBusy.current || !cart.length) return;
+    const payload = { items: cart, payment_method: newPayment.payment_method,
+      customer_id: newPayment.customer_id === "none" ? null : newPayment.customer_id,
+      reference_number: newPayment.reference_number || null, notes: newPayment.notes || null };
+    const serialized = JSON.stringify(payload);
+    if (recording.current && recording.current.payload !== serialized) {
+      toast({ title: "Retry required", description: "Retry the original payment before changing an uncertain request.", variant: "destructive" }); return;
     }
+    recording.current ??= { id: crypto.randomUUID(), payload: serialized };
+    recordingBusy.current = true; setRecordingPayment(true);
+    try {
+      const { error } = await supabase.rpc("record_standalone_payment", { _request_id: recording.current.id, _payload: JSON.parse(serialized) });
+      if (error) {
+        if (/^[0-9A-Z]{5}$/.test(error.code || "") && !error.code.startsWith("PGRST")) recording.current = null;
+        throw error;
+      }
+      recording.current = null; notifyFinancialChange();
+      toast({ title: "Success", description: "Payment recorded successfully" });
+      setPaymentDialogOpen(false); setCart([]); setProductSearch("");
+      setNewPayment({ customer_id: "none", payment_method: "cash", reference_number: "", notes: "" }); fetchData();
+    } catch (error: any) {
+      toast({ title: "Error", description: error.message || "Failed to record payment", variant: "destructive" });
+    } finally { recordingBusy.current = false; setRecordingPayment(false); }
   };
 
   const handleCreateCustomer = async () => {
@@ -325,12 +307,7 @@ const Payments = () => {
     if (!assignPaymentId) return;
     setSavingAssign(true);
     try {
-      const { error } = await supabase.from('payments').update({
-        customer_id: customerId,
-        customer_name: custName,
-        payment_status: 'completed',
-      }).eq('id', assignPaymentId);
-      if (error) throw error;
+      await assignSaleCustomer(assignPaymentId, customerId);
       toast({ title: 'Customer Assigned', description: `Payment assigned to ${custName}` });
       setAssignModalOpen(false);
       fetchData();
@@ -345,19 +322,13 @@ const Payments = () => {
     if (!newCustName.trim() || !tenantId || !assignPaymentId) return;
     setSavingAssign(true);
     try {
-      const { data, error } = await supabase.from('customers').insert({
-        tenant_id: tenantId,
-        name: newCustName.trim(),
-        phone: newCustPhone || null,
-      }).select().single();
-      if (error) throw error;
-      await handleAssignCustomerToPayment(data.id, data.name);
+      await assignSaleCustomer(assignPaymentId, null, { name: newCustName.trim(), phone: newCustPhone });
+      setAssignModalOpen(false); fetchData();
       setAddNewCustomerMode(false);
       setNewCustName(''); setNewCustPhone('');
     } catch (error: any) {
       toast({ title: 'Error', description: error.message, variant: 'destructive' });
-      setSavingAssign(false);
-    }
+    } finally { setSavingAssign(false); }
   };
 
   const filteredAssignCustomers = customers.filter(c =>
@@ -584,7 +555,7 @@ const Payments = () => {
                     <Textarea id="notes" value={newPayment.notes} onChange={e => setNewPayment({ ...newPayment, notes: e.target.value })} placeholder="Additional notes..." />
                   </div>
 
-                  <Button onClick={handleCreatePayment} className="w-full" disabled={cart.length === 0}>
+                  <Button onClick={handleCreatePayment} className="w-full" disabled={cart.length === 0 || recordingPayment}>
                     Complete Payment (UGX {getCartTotal().toLocaleString()})
                   </Button>
                 </div>

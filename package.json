@@ -4,6 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "test": "bun test src/lib/*.test.ts",
+    "test:financial": "bun test tests/financialPosting.test.ts",
     "dev": "vite",
     "build": "vite build",
     "build:dev": "vite build --mode development",

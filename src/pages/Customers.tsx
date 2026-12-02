@@ -11,6 +11,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Search, Users, Star, AlertTriangle, TrendingUp } from "lucide-react";
 import { CustomerFormDialog } from "@/components/CustomerFormDialog";
+import { customerAccount } from "@/lib/customerAccounting";
+import { useFinancialRefresh } from "@/hooks/useFinancialRefresh";
 import { format } from "date-fns";
 
 interface Row {
@@ -56,10 +58,10 @@ const Customers = () => {
       .select("*").eq("tenant_id", profile.tenant_id).order("created_at", { ascending: false });
 
     const { data: sales } = await supabase.from("sales")
-      .select("customer_id, total_amount, created_at").eq("tenant_id", profile.tenant_id);
+      .select("id, customer_id, total_amount, created_at").eq("tenant_id", profile.tenant_id);
 
     const { data: payments } = await supabase.from("payments")
-      .select("customer_id, amount, payment_status").eq("tenant_id", profile.tenant_id);
+      .select("customer_id, sale_id, amount, payment_status, posted_version").eq("tenant_id", profile.tenant_id);
 
     const salesByCustomer: Record<string, { total: number; count: number; last: string | null }> = {};
     (sales || []).forEach((s: any) => {
@@ -68,14 +70,6 @@ const Customers = () => {
       r.total += Number(s.total_amount || 0);
       r.count += 1;
       if (!r.last || s.created_at > r.last) r.last = s.created_at;
-    });
-
-    const owedByCustomer: Record<string, number> = {};
-    (payments || []).forEach((p: any) => {
-      if (!p.customer_id) return;
-      if (p.payment_status === "pending" || p.payment_status === "pending_customer" || p.payment_status === "credit") {
-        owedByCustomer[p.customer_id] = (owedByCustomer[p.customer_id] || 0) + Number(p.amount || 0);
-      }
     });
 
     const now = Date.now();
@@ -94,7 +88,7 @@ const Customers = () => {
         id: c.id, name: c.name || `${c.first_name || ""} ${c.last_name || ""}`.trim() || "Unnamed",
         first_name: c.first_name, last_name: c.last_name, phone: c.phone, email: c.email,
         status: c.status || "active", created_at: c.created_at, photo_url: c.photo_url,
-        totalSpent: s.total, totalPurchases: s.count, outstanding: owedByCustomer[c.id] || 0,
+        totalSpent: s.total, totalPurchases: s.count, outstanding: customerAccount((sales || []).filter(sale => sale.customer_id === c.id), (payments || []).filter(payment => payment.customer_id === c.id)).outstanding,
         lastPurchase: s.last, segment,
       };
     });
@@ -103,6 +97,7 @@ const Customers = () => {
   };
 
   useEffect(() => { load(); }, [user?.id]);
+  useFinancialRefresh(load);
 
   const filtered = useMemo(() => {
     let r = rows;
