@@ -64,6 +64,13 @@
       "when": 1796199696624,
       "tag": "0008_phase1_zero_cost_receipt_consistency",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796282434953,
+      "tag": "0009_phase1_receipt_cost_reference_fix",
+      "breakpoints": true
     }
   ]
 }
