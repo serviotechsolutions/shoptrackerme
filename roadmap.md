@@ -7,9 +7,11 @@
 
 # Phase 1 financial and inventory integrity
 
-- [ ] Inspect live schema and affected checkout, accounts, GRN and reversal paths.
-- [ ] Add atomic, authenticated, idempotent checkout and customer assignment.
-- [ ] Add atomic GRN approval and safe audited reversal; preserve historical records.
-- [ ] Integrate existing screens and refresh dependent data without redesign.
-- [ ] Execute isolated rollback, linkage, costing and concurrency tests.
-- [ ] Deliver verification and read-only historical reconciliation reports.
+- [x] Inspect live schema and affected checkout, accounts, GRN and reversal paths.
+- [x] Add atomic, authenticated, idempotent checkout and customer assignment.
+- [x] Add atomic GRN approval and safe audited reversal; preserve historical records.
+- [x] Integrate existing screens and refresh dependent data without redesign.
+- [x] Execute isolated rollback, linkage, costing and concurrency tests — final fresh replay: 61 database tests and 11 helper tests passed, 0 failed.
+- [x] Deliver verification and read-only historical reconciliation reports in Files.
+- [ ] Historical corrections — blocked on original documentary evidence and explicit owner approval; no historical records changed.
+- [ ] Published-app acceptance and physical voice checkout — await owner-authorized prospective transactions, deployment and device microphone/receipt-delivery checks; not claimed as verified.
