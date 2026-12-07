@@ -15,3 +15,12 @@
 - [x] Deliver verification and read-only historical reconciliation reports in Files.
 - [ ] Historical corrections — blocked on original documentary evidence and explicit owner approval; no historical records changed.
 - [ ] Published-app acceptance and physical voice checkout — await owner-authorized prospective transactions, deployment and device microphone/receipt-delivery checks; not claimed as verified.
+
+# Phase 1.1 critical remediation
+
+- [ ] Audit live authorization, financial posting, returns, settlements and retry persistence.
+- [ ] Close confirmed server-side privilege, tenant, payment, pricing and inventory bypasses without changing records.
+- [ ] Add transactional, auditable refunds, returns, settlements and owner-approved stock adjustments.
+- [ ] Persist recoverable payment and GRN requests across navigation and reload.
+- [ ] Add and run isolated regression tests; verify preview and security checks.
+- [ ] Deliver concise results and remaining blockers; do not proceed to Phase 2 or reconcile history.
