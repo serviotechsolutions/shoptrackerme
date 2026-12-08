@@ -89,6 +89,57 @@ export type Database = {
           },
         ]
       }
+      customer_settlements: {
+        Row: {
+          actor_id: string
+          amount: number
+          created_at: string
+          customer_id: string
+          id: string
+          payload: NonNullable<Json>
+          payment_method: string
+          reference: string | null
+          request_id: string
+          result: Json | null
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id: string
+          amount: number
+          created_at?: string
+          customer_id: string
+          id?: string
+          payload: NonNullable<Json>
+          payment_method: string
+          reference?: string | null
+          request_id: string
+          result?: Json | null
+          tenant_id: string
+        }
+        Update: {
+          actor_id?: string
+          amount?: number
+          created_at?: string
+          customer_id?: string
+          id?: string
+          payload?: NonNullable<Json>
+          payment_method?: string
+          reference?: string | null
+          request_id?: string
+          result?: Json | null
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_settlements_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       customers: {
         Row: {
           address: string | null
@@ -771,6 +822,13 @@ export type Database = {
             foreignKeyName: "payments_sale_id_fkey"
             columns: ["sale_id"]
             isOneToOne: false
+            referencedRelation: "sale_account_balances"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payments_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
             referencedRelation: "sales"
             referencedColumns: ["id"]
           },
@@ -1409,6 +1467,13 @@ export type Database = {
             foreignKeyName: "sale_customer_assignments_sale_id_fkey"
             columns: ["sale_id"]
             isOneToOne: false
+            referencedRelation: "sale_account_balances"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_customer_assignments_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
             referencedRelation: "sales"
             referencedColumns: ["id"]
           },
@@ -1417,6 +1482,131 @@ export type Database = {
             columns: ["tenant_id"]
             isOneToOne: false
             referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sale_refund_items: {
+        Row: {
+          cost_restored: number
+          created_at: string
+          credit_amount: number
+          id: string
+          product_id: string | null
+          product_name: string
+          quantity: number
+          refund_id: string
+          restocked: boolean
+          tenant_id: string
+          transaction_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          cost_restored?: number
+          created_at?: string
+          credit_amount: number
+          id?: string
+          product_id?: string | null
+          product_name: string
+          quantity: number
+          refund_id: string
+          restocked: boolean
+          tenant_id: string
+          transaction_id: string
+        }
+        Update: {
+          cost_restored?: number
+          created_at?: string
+          credit_amount?: number
+          id?: string
+          product_id?: string | null
+          product_name?: string
+          quantity?: number
+          refund_id?: string
+          restocked?: boolean
+          tenant_id?: string
+          transaction_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_refund_items_refund_id_fkey"
+            columns: ["refund_id"]
+            isOneToOne: false
+            referencedRelation: "sale_refunds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_refund_items_transaction_id_fkey"
+            columns: ["transaction_id"]
+            isOneToOne: false
+            referencedRelation: "transactions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sale_refunds: {
+        Row: {
+          actor_id: string
+          created_at: string
+          credit_amount: number
+          customer_id: string | null
+          id: string
+          payload: NonNullable<Json>
+          payment_method: string
+          payout_amount: number
+          profit_change: number
+          reason: string
+          request_id: string
+          result: Json | null
+          sale_id: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id: string
+          created_at?: string
+          credit_amount?: number
+          customer_id?: string | null
+          id?: string
+          payload: NonNullable<Json>
+          payment_method: string
+          payout_amount?: number
+          profit_change?: number
+          reason: string
+          request_id: string
+          result?: Json | null
+          sale_id: string
+          tenant_id: string
+        }
+        Update: {
+          actor_id?: string
+          created_at?: string
+          credit_amount?: number
+          customer_id?: string | null
+          id?: string
+          payload?: NonNullable<Json>
+          payment_method?: string
+          payout_amount?: number
+          profit_change?: number
+          reason?: string
+          request_id?: string
+          result?: Json | null
+          sale_id?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_refunds_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "sale_account_balances"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_refunds_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "sales"
             referencedColumns: ["id"]
           },
         ]
@@ -1481,6 +1671,178 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      settlement_allocations: {
+        Row: {
+          amount: number
+          created_at: string
+          id: string
+          sale_id: string
+          settlement_id: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          created_at?: string
+          id?: string
+          sale_id: string
+          settlement_id: string
+          tenant_id: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          id?: string
+          sale_id?: string
+          settlement_id?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "settlement_allocations_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "sale_account_balances"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "settlement_allocations_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "sales"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "settlement_allocations_settlement_id_fkey"
+            columns: ["settlement_id"]
+            isOneToOne: false
+            referencedRelation: "customer_settlements"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      shop_access_events: {
+        Row: {
+          active: boolean
+          actor_id: string
+          created_at: string
+          id: string
+          invitation_id: string | null
+          previous_tenant_id: string | null
+          role: Database["public"]["Enums"]["app_role"]
+          tenant_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          active: boolean
+          actor_id: string
+          created_at?: string
+          id?: string
+          invitation_id?: string | null
+          previous_tenant_id?: string | null
+          role: Database["public"]["Enums"]["app_role"]
+          tenant_id: string
+          user_id: string
+        }
+        Update: {
+          active?: boolean
+          actor_id?: string
+          created_at?: string
+          id?: string
+          invitation_id?: string | null
+          previous_tenant_id?: string | null
+          role?: Database["public"]["Enums"]["app_role"]
+          tenant_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      shop_access_overrides: {
+        Row: {
+          active: boolean
+          changed_at: string
+          changed_by: string
+          role: Database["public"]["Enums"]["app_role"]
+          tenant_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          changed_at?: string
+          changed_by: string
+          role: Database["public"]["Enums"]["app_role"]
+          tenant_id: string
+          user_id: string
+        }
+        Update: {
+          active?: boolean
+          changed_at?: string
+          changed_by?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          tenant_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      stock_adjustments: {
+        Row: {
+          actor_id: string
+          created_at: string
+          id: string
+          new_cost: number
+          new_stock: number
+          payload: NonNullable<Json>
+          previous_cost: number
+          previous_stock: number
+          product_id: string
+          reason: string
+          request_id: string
+          result: Json | null
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id: string
+          created_at?: string
+          id?: string
+          new_cost: number
+          new_stock: number
+          payload: NonNullable<Json>
+          previous_cost: number
+          previous_stock: number
+          product_id: string
+          reason: string
+          request_id: string
+          result?: Json | null
+          tenant_id: string
+        }
+        Update: {
+          actor_id?: string
+          created_at?: string
+          id?: string
+          new_cost?: number
+          new_stock?: number
+          payload?: NonNullable<Json>
+          previous_cost?: number
+          previous_stock?: number
+          product_id?: string
+          reason?: string
+          request_id?: string
+          result?: Json | null
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "stock_adjustments_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       supplier_documents: {
         Row: {
@@ -1934,6 +2296,13 @@ export type Database = {
             foreignKeyName: "transactions_sale_id_fkey"
             columns: ["sale_id"]
             isOneToOne: false
+            referencedRelation: "sale_account_balances"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "transactions_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
             referencedRelation: "sales"
             referencedColumns: ["id"]
           },
@@ -2256,6 +2625,13 @@ export type Database = {
             foreignKeyName: "whatsapp_messages_related_sale_id_fkey"
             columns: ["related_sale_id"]
             isOneToOne: false
+            referencedRelation: "sale_account_balances"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_messages_related_sale_id_fkey"
+            columns: ["related_sale_id"]
+            isOneToOne: false
             referencedRelation: "sales"
             referencedColumns: ["id"]
           },
@@ -2497,7 +2873,57 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      financial_report_lines: {
+        Row: {
+          average_cost_at_sale: number | null
+          created_at: string | null
+          created_by: string | null
+          customer_id: string | null
+          discount_amount: number | null
+          discount_type: string | null
+          discount_value: number | null
+          id: string | null
+          is_correction: boolean | null
+          payment_method: string | null
+          product_id: string | null
+          product_name: string | null
+          profit: number | null
+          promo_code: string | null
+          quantity: number | null
+          sale_id: string | null
+          tenant_id: string | null
+          total_amount: number | null
+          unit_price: number | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
+      sale_account_balances: {
+        Row: {
+          checkout_payload: Json | null
+          checkout_request_id: string | null
+          checkout_result: Json | null
+          created_at: string | null
+          created_by: string | null
+          customer_id: string | null
+          customer_name: string | null
+          discount_amount: number | null
+          id: string | null
+          invoice_number: string | null
+          net_paid: number | null
+          net_total: number | null
+          outstanding: number | null
+          payment_method: string | null
+          posted_version: number | null
+          profit: number | null
+          subtotal: number | null
+          tenant_id: string | null
+          total_amount: number | null
+          updated_at: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
     }
     Functions: {
       accept_invitation: { Args: { _token: string }; Returns: Json }
@@ -2526,6 +2952,7 @@ export type Database = {
         Args: { _approve?: boolean; _payload: Json; _request_id: string }
         Returns: Json
       }
+      current_inventory_cost: { Args: { _product: string }; Returns: number }
       get_user_tenant_id: { Args: { _user_id: string }; Returns: string }
       has_role: {
         Args: {
@@ -2534,7 +2961,28 @@ export type Database = {
         }
         Returns: boolean
       }
+      list_shop_members: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          email: string
+          full_name: string
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+        }[]
+      }
       post_checkout: {
+        Args: { _payload: Json; _request_id: string }
+        Returns: Json
+      }
+      post_customer_settlement: {
+        Args: { _payload: Json; _request_id: string }
+        Returns: Json
+      }
+      post_sale_refund: {
+        Args: { _payload: Json; _request_id: string }
+        Returns: Json
+      }
+      post_stock_adjustment: {
         Args: { _payload: Json; _request_id: string }
         Returns: Json
       }
@@ -2558,6 +3006,7 @@ export type Database = {
         Args: { _po: string; _tenant: string }
         Returns: undefined
       }
+      remove_shop_member: { Args: { _user_id: string }; Returns: undefined }
       request_inventory_reconciliation: {
         Args: { _grn: string; _proposal?: Json; _reason: string }
         Returns: string

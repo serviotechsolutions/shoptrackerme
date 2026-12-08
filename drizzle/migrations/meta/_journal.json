@@ -71,6 +71,20 @@
       "when": 1796282434953,
       "tag": "0009_phase1_receipt_cost_reference_fix",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796710564476,
+      "tag": "0010_phase1_1_authorization_boundaries",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796710657540,
+      "tag": "0011_phase1_1_corrections_and_settlement",
+      "breakpoints": true
     }
   ]
 }
